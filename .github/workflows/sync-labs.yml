@@ -10,6 +10,9 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    # 密钥先落到 env 再判断：secrets 上下文在步骤级 if 里不可用（会导致工作流文件被判无效）
+    env:
+      MATH_TOKEN: ${{ secrets.MATH_REPO_TOKEN }}
     steps:
       - name: 检出课程库
         uses: actions/checkout@v4
@@ -17,13 +20,13 @@ jobs:
       # 没配密钥也能跑：学习站另有定时任务兜底（每半小时），最多晚 30 分钟跟上。
       # 这条通道只为"改完课立刻就到学习站"，不是必需项。
       - name: 没配密钥就说明白
-        if: ${{ secrets.MATH_REPO_TOKEN == '' }}
+        if: env.MATH_TOKEN == ''
         run: |
           echo "::warning::未配置 MATH_REPO_TOKEN 密钥，跳过即时同步。学习站靠定时任务在 30 分钟内跟上，不影响正确性。"
           echo "::notice::要即时同步：给本仓库加一个 PAT 密钥 MATH_REPO_TOKEN（对 lu8010252/math 有 contents: write 权限），再重跑本工作流。"
 
       - name: 同步成品课到学习站
-        if: ${{ secrets.MATH_REPO_TOKEN != '' }}
+        if: env.MATH_TOKEN != ''
         env:
           GH_TOKEN: ${{ secrets.MATH_REPO_TOKEN }}
         run: |
