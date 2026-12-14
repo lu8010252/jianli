@@ -22,6 +22,41 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      # 先用普通 docker build 起一个单架构镜像真跑一遍：
+      # nginx 配置对不对、中文文件名的 URL 能不能打开，容器里一测就知道。
+      # 测不过就不往下推镜像，别把坏镜像发出去。
+      - name: 本机构建（自检用）
+        run: docker build -t jianli-smoke:local .
+
+      - name: 起容器自检
+        run: |
+          set -e
+          docker run -d --name jianli-smoke -p 18080:80 jianli-smoke:local
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          echo "--- 首页"
+          curl -fsS -o /dev/null -w 'status=%{http_code} type=%{content_type}\n' http://127.0.0.1:18080/
+          echo "--- 中文课件路径"
+          python3 - <<'PY'
+          import urllib.request, urllib.parse
+          p = urllib.parse.quote("数学/见理-四年级-数学-余数不能丢.html")
+          r = urllib.request.urlopen("http://127.0.0.1:18080/" + p)
+          body = r.read().decode("utf-8")
+          print("status=%s bytes=%d 自检=%s" % (r.status, len(body), "自检通过" in body or "seeli-meta" in body))
+          PY
+          echo "--- 404"
+          curl -s -o /dev/null -w 'status=%{http_code}\n' http://127.0.0.1:18080/not-exist-page
+          echo "--- 课件内容里的中文标题"
+          python3 - <<'PY'
+          import urllib.request, urllib.parse
+          p = urllib.parse.quote("数学/见理-四年级-数学-余数不能丢.html")
+          body = urllib.request.urlopen("http://127.0.0.1:18080/" + p).read().decode("utf-8")
+          print("含标题:", "余数不能丢" in body)
+          PY
+          docker rm -f jianli-smoke
+
       - name: 准备 QEMU（支持 arm64 模拟）
         uses: docker/setup-qemu-action@v3
 
