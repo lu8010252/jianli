@@ -1,0 +1,47 @@
+name: Sync Courses To Learning Station
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '数学/**'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出课程库
+        uses: actions/checkout@v4
+
+      # 没配密钥也能跑：学习站另有定时任务兜底（每半小时），最多晚 30 分钟跟上。
+      # 这条通道只为"改完课立刻就到学习站"，不是必需项。
+      - name: 没配密钥就说明白
+        if: ${{ secrets.MATH_REPO_TOKEN == '' }}
+        run: |
+          echo "::warning::未配置 MATH_REPO_TOKEN 密钥，跳过即时同步。学习站靠定时任务在 30 分钟内跟上，不影响正确性。"
+          echo "::notice::要即时同步：给本仓库加一个 PAT 密钥 MATH_REPO_TOKEN（对 lu8010252/math 有 contents: write 权限），再重跑本工作流。"
+
+      - name: 同步成品课到学习站
+        if: ${{ secrets.MATH_REPO_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.MATH_REPO_TOKEN }}
+        run: |
+          set -e
+          # 同步脚本只有一份：从学习站仓库直接取，避免两边各写一套、互相打架
+          curl -fsSL https://raw.githubusercontent.com/lu8010252/math/main/_sync_labs.py -o /tmp/_sync_labs.py
+          # 令牌放进 git 配置，不写进命令行
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git clone --depth 1 https://github.com/lu8010252/math.git /tmp/math
+          cd /tmp/math
+          python /tmp/_sync_labs.py --src "$GITHUB_WORKSPACE" --out labs
+          if [ -z "$(git status --porcelain -- labs)" ]; then
+            echo "学习站的 labs/ 已是最新，无需提交"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- labs
+          git commit -m "chore(labs): 同步见理课程库成品课"
+          git push
+          echo "已推送到学习站仓库，等它的 CI 构建新镜像"

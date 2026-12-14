@@ -1,0 +1,12 @@
+services:
+  jianli-site:
+    # 镜像名必须是仓库里的真实地址，不能写成自己起的本地构建标签，
+    # 那种名字在任何镜像仓库里都不存在，一拉就报 pull access denied。
+    image: ghcr.io/lu8010252/jianli:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jianli-site
+    restart: unless-stopped
+    ports:
+      - "8080:80"
